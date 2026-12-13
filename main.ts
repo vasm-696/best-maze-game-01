@@ -1,31 +1,103 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Lantern Deep — entrypoint for the make.fun "best maze game" bounty.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// The game itself lives in game/ as plain static files (index.html plus ES
+// modules under game/src/, no build step, no network calls): you carry a
+// lantern through a procedurally generated braided maze, hunt the brass key
+// in a dead end, unlock the door sealing the true route, and reach the exit
+// portal before the clock runs out, while the side map fills in behind you.
+//
+// This script is only the hand-in step. It stages game/ and screenshots/
+// into the output directory, sanity-checks that the pieces a judge needs
+// are actually present, then asks the vendored make.fun library to build
+// dossier.json from the staged tree. It prints what it copied and how big
+// the dossier came out, so a local run tells you at a glance whether the
+// entry is shaped the way the scorer expects.
+//
+// Local check (MAKEFUN_OUTPUT_DIR stands in for the grader's /output):
+//   mkdir -p /tmp/maze-out && MAKEFUN_OUTPUT_DIR=/tmp/maze-out node main.ts
+// Play it locally with `node serve.ts`, then open http://localhost:8080.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
 
+// What this entry is, in one place, so the log lines below name the game
+// instead of echoing generic kit wording.
+const ENTRY = {
+  title: 'Lantern Deep',
+  tagline: 'a procedural braided maze: find the brass key, unlock the door, beat the clock',
+  coverShot: '1-play.jpg', // first screenshot by name doubles as the cover
+} as const;
+
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+/** Human-friendly byte count for the progress log (e.g. 1536 -> "1.5 KiB"). */
+function fmtBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KiB', 'MiB', 'GiB'];
+  let value = bytes / 1024;
+  let unit = units[0]!;
+  for (const next of units.slice(1)) {
+    if (value < 1024) break;
+    value /= 1024;
+    unit = next;
+  }
+  return `${value.toFixed(1)} ${unit}`;
+}
+
+/** Walk a staged tree once and report how many files it holds and their total size. */
+function treeStats(dir: string): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  const pending = [dir];
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) pending.push(path);
+      else if (entry.isFile()) {
+        files += 1;
+        bytes += statSync(path).size;
+      }
+    }
+  }
+  return { files, bytes };
+}
+
+/**
+ * Fail loudly, before copying anything, if a piece the judge needs is
+ * missing from the source tree — a clear message here beats a cryptic
+ * dossier refusal after staging.
+ */
+function requireSourcePieces(): void {
+  const required: Array<[string, string]> = [
+    [join(here, 'game', 'index.html'), 'game/index.html (the page the browser opens)'],
+    [join(here, 'screenshots', ENTRY.coverShot), `screenshots/${ENTRY.coverShot} (the cover shot)`],
+  ];
+  const missing = required.filter(([path]) => !existsSync(path)).map(([, label]) => label);
+  if (missing.length > 0) {
+    console.error(`${ENTRY.title}: cannot stage entry, missing ${missing.join(' and ')}`);
+    process.exit(1);
+  }
+}
+
+requireSourcePieces();
+console.log(`${ENTRY.title} — ${ENTRY.tagline}`);
+console.log(`staging entry into ${out}`);
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+
+for (const part of ['game', 'screenshots'] as const) {
+  const stats = treeStats(join(out, part));
+  console.log(`  ${part}/: ${stats.files} file(s), ${fmtBytes(stats.bytes)}`);
+}
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
@@ -39,10 +111,19 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 try {
-  writeFileSync(
-    join(out, 'dossier.json'),
-    buildDossier(out, caps),
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, 'dossier.json'), dossier);
+  const dossierBytes = Buffer.byteLength(dossier);
+  const headroom = DOSSIER_MAX_BYTES - dossierBytes;
+  console.log(
+    `  dossier.json: ${dossierBytes.toLocaleString('en-US')} bytes ` +
+      `(${fmtBytes(dossierBytes)} of the ${fmtBytes(DOSSIER_MAX_BYTES)} cap, ` +
+      `${fmtBytes(headroom)} to spare)`,
   );
+  if (headroom < DOSSIER_MAX_BYTES / 10) {
+    console.warn('  warning: dossier is within 10% of its size cap; trim screenshots or game text');
+  }
+  console.log(`${ENTRY.title} entry staged OK`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
