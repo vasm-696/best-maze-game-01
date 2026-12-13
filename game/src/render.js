@@ -234,6 +234,18 @@ function drawMaze(ctx, world, cam, now) {
     ctx.restore();
     text(ctx, world.doorOpen ? 'EXIT' : world.hasKey ? 'DOOR' : 'KEY', ax, ay + 28, 13, '#ffd166', 'center', 900);
   }
+  // Danger telegraphs: a wraith closing in, and the clock running out.
+  const nearestWraith = Math.min(...world.wraiths.map(w => Math.hypot(w.x - world.player.x, w.y - world.player.y)), 99);
+  if (nearestWraith < 2.6) {
+    ctx.fillStyle = `rgba(217,70,239,${0.10 + Math.sin(now * 8) * 0.05})`;
+    ctx.fillRect(BOARD.x, BOARD.y, BOARD.width, BOARD.height);
+    text(ctx, '⚠ WRAITH NEAR', BOARD.x + BOARD.width / 2, BOARD.y + 26, 20, '#f0abfc', 'center', 900);
+  }
+  if (world.timeLeft < 20) {
+    ctx.strokeStyle = `rgba(248,113,113,${0.55 + Math.sin(now * 6) * 0.35})`;
+    ctx.lineWidth = 10;
+    roundRect(ctx, BOARD.x + 5, BOARD.y + 5, BOARD.width - 10, BOARD.height - 10, 12); ctx.stroke();
+  }
   ctx.restore();
   ctx.strokeStyle = 'rgba(148,197,255,0.35)'; ctx.lineWidth = 2;
   roundRect(ctx, BOARD.x, BOARD.y, BOARD.width, BOARD.height, 14); ctx.stroke();
