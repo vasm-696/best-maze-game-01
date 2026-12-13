@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Deep — a maze that fills its map as you dare it</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050a13; }
+  body { display: grid; place-items: center; }
+  #game { width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; display: block; touch-action: none; cursor: crosshair; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Lantern Deep maze game: find the brass key, unlock the door and reach the glowing exit before time runs out"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
